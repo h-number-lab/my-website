@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>数学小テスト自動生成ツール（試作版）</title>
+  <!-- 数式描画ライブラリ KaTeX（CDN読み込み） -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+      background: #f1f5f9;
+      color: #1e293b;
+      padding: 24px;
+    }
+
+    /* ==========================================
+       画面上部の操作パネル（印刷時は非表示）
+       ========================================== */
+    .control-panel {
+      max-width: 210mm;
+      margin: 0 auto 20px;
+      padding: 16px 20px;
+      background: #ffffff;
+      border-radius: 10px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: flex-end;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+    }
+
+    .control-group label {
+      font-weight: bold;
+      color: #475569;
+    }
+
+    select, input[type="text"], input[type="number"] {
+      padding: 7px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+
+    .checkbox-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-bottom: 8px;
+      font-size: 13px;
+    }
+
+    .btn-area {
+      display: flex;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .btn-generate {
+      background: #2563eb;
+      color: #ffffff;
+    }
+
+    .btn-generate:hover {
+      background: #1d4ed8;
+    }
+
+    .btn-print {
+      background: #0f766e;
+      color: #ffffff;
+    }
+
+    .btn-print:hover {
+      background: #115e59;
+    }
+
+    .offline-notice {
+      max-width: 210mm;
+      margin: 0 auto 12px;
+      padding: 10px 14px;
+      background: #fef3c7;
+      color: #92400e;
+      border-radius: 6px;
+      font-size: 13px;
+      display: none;
+    }
+
+    /* ==========================================
+       A4プリント用紙レイアウト
+       ========================================== */
+    .sheet {
+      width: 210mm;
+      min-height: 280mm;
+      margin: 0 auto 24px;
+      padding: 16mm 18mm;
+      background: #ffffff;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+    }
+
+    .sheet-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 8px;
+      margin-bottom: 18px;
+    }
+
+    .sheet-title {
+      font-size: 20px;
+      font-weight: bold;
+    }
+
+    .sheet-subtitle {
+      font-size: 12px;
+      color: #475569;
+      margin-top: 2px;
+    }
+
+    .student-info {
+      display: flex;
+      gap: 16px;
+      font-size: 13px;
+    }
+
+    .info-box {
+      border-bottom: 1px solid #334155;
+      padding: 0 4px 2px;
+      min-width: 110px;
+    }
+
+    .score-box {
+      border: 1px solid #334155;
+      padding: 4px 12px;
+      min-width: 80px;
+      text-align: right;
+    }
+
+    .instruction {
+      font-size: 14px;
+      margin-bottom: 16px;
+      font-weight: bold;
+    }
+
+    /* 問題グリッド（2列・計算スペース確保） */
+    .problem-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 24px;
+      row-gap: 10px;
+    }
+
+    .problem-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      min-height: 36mm;
+      padding-top: 4px;
+      font-size: 16px;
+      break-inside: avoid;
+    }
+
+    .problem-num {
+      font-weight: bold;
+      min-width: 28px;
+    }
+
+    /* 解答グリッド（省スペース） */
+    .answer-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 24px;
+      row-gap: 12px;
+    }
+
+    .answer-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      border-bottom: 1px dashed #cbd5e1;
+      font-size: 15px;
+    }
+
+    .hidden-sheet {
+      display: none;
+    }
+
+    /* ==========================================
+       印刷専用ルール（@media print）
+       ========================================== */
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+      }
+
+      .control-panel,
+      .offline-notice {
+        display: none !important;
+      }
+
+      .sheet {
+        width: 210mm;
+        min-height: auto;
+        margin: 0;
+        padding: 15mm 16mm;
+        box-shadow: none;
+      }
+
+      .answer-sheet {
+        page-break-before: always;
+        break-before: page;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 操作パネル -->
+  <div class="control-panel">
+    <div class="control-group">
+      <label for="topicSelect">単元</label>
+      <select id="topicSelect">
+        <option value="factor_basic">因数分解（基本）</option>
+        <option value="factor_tasuki">因数分解（たすき掛け）</option>
+        <option value="quad_eq">二次方程式（整数・分数解）</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label for="countSelect">問題数</label>
+      <select id="countSelect">
+        <option value="6">6問（余白広め）</option>
+        <option value="10" selected>10問（標準）</option>
+        <option value="12">12問（多め）</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label for="titleInput">プリントタイトル</label>
+      <input type="text" id="titleInput" value="数学 計算小テスト">
+    </div>
+
+    <div class="checkbox-group">
+      <input type="checkbox" id="showAnswerCheck" checked>
+      <label for="showAnswerCheck">解答ページを表示・印刷</label>
+    </div>
+
+    <div class="btn-area">
+      <button class="btn-generate" id="generateBtn">問題を再生成</button>
+      <button class="btn-print" id="printBtn">A4印刷 / PDF保存</button>
+    </div>
+  </div>
+
+  <div class="offline-notice" id="offlineNotice">
+    ※数式ライブラリ（KaTeX）を読み込めませんでした。インターネット接続を確認して再読み込みしてください。
+  </div>
+
+  <!-- 1ページ目：問題シート -->
+  <section class="sheet problem-sheet">
+    <div class="sheet-header">
+      <div>
+        <div class="sheet-title" id="problemTitleDisplay">数学 計算小テスト</div>
+        <div class="sheet-subtitle" id="problemTopicDisplay"></div>
+      </div>
+      <div class="student-info">
+        <div class="info-box">氏名：</div>
+        <div class="score-box">/ <span id="maxScore">10</span></div>
+      </div>
+    </div>
+    <p class="instruction" id="instructionText"></p>
+    <div class="problem-grid" id="problemGrid"></div>
+  </section>
+
+  <!-- 2ページ目：解答シート -->
+  <section class="sheet answer-sheet" id="answerSheet">
+    <div class="sheet-header">
+      <div>
+        <div class="sheet-title" id="answerTitleDisplay">数学 計算小テスト【解答】</div>
+        <div class="sheet-subtitle" id="answerTopicDisplay"></div>
+      </div>
+    </div>
+    <div class="answer-grid" id="answerGrid"></div>
+  </section>
+
+  <script>
+    // ==========================================
+    // 数学ユーティリティ関数
+    // ==========================================
+    function gcd(a, b) {
+      a = Math.abs(a);
+      b = Math.abs(b);
+      while (b !== 0) {
+        [a, b] = [b, a % b];
+      }
+      return a;
+    }
+
+    function randInt(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function randNonZero(min, max) {
+      let n = 0;
+      while (n === 0) {
+        n = randInt(min, max);
+      }
+      return n;
+    }
+
+    // ax^2 + bx + c を自然な数式文字列に整形（1x や +- を排除）
+    function formatQuadratic(a, b, c) {
+      const parts = [];
+
+      if (a === 1) parts.push("x^2");
+      else if (a === -1) parts.push("-x^2");
+      else parts.push(`${a}x^2`);
+
+      if (b === 1) parts.push("+ x");
+      else if (b === -1) parts.push("- x");
+      else if (b > 0) parts.push(`+ ${b}x`);
+      else if (b < 0) parts.push(`- ${Math.abs(b)}x`);
+
+      if (c > 0) parts.push(`+ ${c}`);
+      else if (c < 0) parts.push(`- ${Math.abs(c)}`);
+
+      return parts.join(" ");
+    }
+
+    // (mx + p) を整形
+    function formatLinearFactor(m, p) {
+      const xPart = m === 1 ? "x" : `${m}x`;
+      const sign = p > 0 ? "+" : "-";
+      return `(${xPart} ${sign} ${Math.abs(p)})`;
+    }
+
+    // 既約分数を LaTeX 形式で整形
+    function formatFraction(num, den) {
+      if (den === 1) return `${num}`;
+      if (num < 0) return `-\\frac{${Math.abs(num)}}{${den}}`;
+      return `\\frac{${num}}{${den}}`;
+    }
+
+    // ==========================================
+    // 問題生成ロジック（答えから逆算して生成）
+    // ==========================================
+    function createFactorBasic() {
+      let p = randNonZero(-9, 9);
+      let q = randNonZero(-9, 9);
+      if (p < q) [p, q] = [q, p]; // (x+3)(x-3) のように整える
+
+      const a = 1;
+      const b = p + q;
+      const c = p * q;
+
+      const question = formatQuadratic(a, b, c);
+      const answer = (p === q)
+        ? `${formatLinearFactor(1, p)}^2`
+        : `${formatLinearFactor(1, p)}${formatLinearFactor(1, q)}`;
+
+      return { key: `${a},${b},${c}`, question, answer };
+    }
+
+    function createFactorTasuki() {
+      const m = randInt(2, 5);
+      const n = randInt(1, 4);
+
+      // gcd(m, p)=1 かつ gcd(n, q)=1 にすることで、全体の共通因数が残らない（ガウスの補題）
+      let p = randNonZero(-7, 7);
+      while (gcd(m, p) !== 1) p = randNonZero(-7, 7);
+
+      let q = randNonZero(-7, 7);
+      while (gcd(n, q) !== 1) q = randNonZero(-7, 7);
+
+      const a = m * n;
+      const b = m * q + n * p;
+      const c = p * q;
+
+      const question = formatQuadratic(a, b, c);
+      let answer;
+      if (m === n && p === q) {
+        answer = `${formatLinearFactor(m, p)}^2`;
+      } else {
+        const first = (m > n || (m === n && p >= q))
+          ? formatLinearFactor(m, p) + formatLinearFactor(n, q)
+          : formatLinearFactor(n, q) + formatLinearFactor(m, p);
+        answer = first;
+      }
+
+      return { key: `${a},${b},${c}`, question, answer };
+    }
+
+    function createQuadraticEquation() {
+      const m = randInt(1, 3);
+      const n = randInt(1, 3);
+
+      let p = randNonZero(-7, 7);
+      while (gcd(m, p) !== 1) p = randNonZero(-7, 7);
+
+      let q = randNonZero(-7, 7);
+      while (gcd(n, q) !== 1) q = randNonZero(-7, 7);
+
+      const a = m * n;
+      const b = m * q + n * p;
+      const c = p * q;
+
+      const question = `${formatQuadratic(a, b, c)} = 0`;
+
+      let answer;
+      if (m === n && p === q) {
+        answer = `x = ${formatFraction(-p, m)}`;
+      } else {
+        // 2つの解を小さい順に並べて表示
+        const roots = [
+          { val: -p / m, tex: formatFraction(-p, m) },
+          { val: -q / n, tex: formatFraction(-q, n) }
+        ].sort((u, v) => u.val - v.val);
+        answer = `x = ${roots[0].tex}, \\ ${roots[1].tex}`;
+      }
+
+      return { key: `${a},${b},${c}`, question, answer };
+    }
+
+    // ==========================================
+    // 画面描画と印刷制御
+    // ==========================================
+    const TOPIC_META = {
+      factor_basic: {
+        label: "単元：因数分解（基本）",
+        instruction: "次の式を因数分解せよ。",
+        generator: createFactorBasic
+      },
+      factor_tasuki: {
+        label: "単元：因数分解（たすき掛け）",
+        instruction: "次の式を因数分解せよ。",
+        generator: createFactorTasuki
+      },
+      quad_eq: {
+        label: "単元：二次方程式",
+        instruction: "次の二次方程式を解け。",
+        generator: createQuadraticEquation
+      }
+    };
+
+    function renderMath(tex, targetEl) {
+      if (typeof katex !== "undefined") {
+        katex.render(tex, targetEl, { throwOnError: false });
+      } else {
+        targetEl.textContent = tex;
+      }
+    }
+
+    function generateSheet() {
+      const topicKey = document.getElementById("topicSelect").value;
+      const count = Number(document.getElementById("countSelect").value);
+      const title = document.getElementById("titleInput").value.trim() || "数学 計算小テスト";
+      const meta = TOPIC_META[topicKey];
+
+      // KaTeX読み込みチェック
+      document.getElementById("offlineNotice").style.display =
+        typeof katex === "undefined" ? "block" : "none";
+
+      // ヘッダー更新
+      document.getElementById("problemTitleDisplay").textContent = title;
+      document.getElementById("answerTitleDisplay").textContent = `${title}【解答】`;
+      document.getElementById("problemTopicDisplay").textContent = meta.label;
+      document.getElementById("answerTopicDisplay").textContent = meta.label;
+      document.getElementById("instructionText").textContent = meta.instruction;
+      document.getElementById("maxScore").textContent = count;
+
+      const problemGrid = document.getElementById("problemGrid");
+      const answerGrid = document.getElementById("answerGrid");
+      problemGrid.innerHTML = "";
+      answerGrid.innerHTML = "";
+
+      // 問題数に応じて計算スペースの高さを微調整
+      const itemMinHeight = count <= 6 ? "62mm" : count <= 10 ? "38mm" : "31mm";
+
+      // Setを使って同じ問題の重複を防止
+      const usedKeys = new Set();
+      let generated = 0;
+      let safety = 0;
+
+      while (generated < count && safety < 500) {
+        safety++;
+        const item = meta.generator();
+        if (usedKeys.has(item.key)) continue;
+        usedKeys.add(item.key);
+        generated++;
+
+        // 問題要素
+        const pRow = document.createElement("div");
+        pRow.className = "problem-item";
+        pRow.style.minHeight = itemMinHeight;
+        pRow.innerHTML = `<span class="problem-num">(${generated})</span><span class="math-box"></span>`;
+        renderMath(item.question, pRow.querySelector(".math-box"));
+        problemGrid.appendChild(pRow);
+
+        // 解答要素
+        const aRow = document.createElement("div");
+        aRow.className = "answer-item";
+        aRow.innerHTML = `<span class="problem-num">(${generated})</span><span class="math-box"></span>`;
+        renderMath(item.answer, aRow.querySelector(".math-box"));
+        answerGrid.appendChild(aRow);
+      }
+    }
+
+    function toggleAnswerSheet() {
+      const checked = document.getElementById("showAnswerCheck").checked;
+      document.getElementById("answerSheet").classList.toggle("hidden-sheet", !checked);
+    }
+
+    document.getElementById("generateBtn").addEventListener("click", generateSheet);
+    document.getElementById("topicSelect").addEventListener("change", generateSheet);
+    document.getElementById("countSelect").addEventListener("change", generateSheet);
+    document.getElementById("titleInput").addEventListener("input", () => {
+      const title = document.getElementById("titleInput").value.trim() || "数学 計算小テスト";
+      document.getElementById("problemTitleDisplay").textContent = title;
+      document.getElementById("answerTitleDisplay").textContent = `${title}【解答】`;
+    });
+    document.getElementById("showAnswerCheck").addEventListener("change", toggleAnswerSheet);
+    document.getElementById("printBtn").addEventListener("click", () => window.print());
+
+    // KaTeXのdefer読み込み完了後に初回生成
+    window.addEventListener("load", generateSheet);
+  </script>
+</body>
+</html>
